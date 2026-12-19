@@ -13,6 +13,7 @@ import '../denda/denda_form_page.dart';
 import '../kasir/kasir_data.dart';
 import 'transaksi_aksi.dart';
 import 'transaksi_data.dart';
+import 'transaksi_ganti_barang.dart';
 
 class TransaksiDetailPage extends ConsumerWidget {
   const TransaksiDetailPage({super.key, required this.id});
@@ -181,7 +182,8 @@ class _Isi extends ConsumerWidget {
   }
 }
 
-/// Ubah data penyewa, tanggal, dan harga. Barang diganti dari web.
+/// Ubah data penyewa, tanggal, harga, barang, dan jenis (sewa/booking).
+/// Barang dan jenis hanya bisa diubah selama transaksi berjalan atau booking.
 class _DialogUbah extends ConsumerStatefulWidget {
   const _DialogUbah({required this.t});
   final Transaksi t;
@@ -195,13 +197,53 @@ class _DialogUbahState extends ConsumerState<_DialogUbah> {
   late String _jaminanLain = pilihanJaminan.contains(widget.t.jaminan) ? '' : widget.t.jaminan;
   late int _harga = widget.t.harga;
   late DateTime _mulai = widget.t.tanggalSewa ?? hariIni(), _kembali = widget.t.tanggalKembali ?? hariIni();
+  late bool _booking = widget.t.booking;
+  late final List<PilihanBarang> _barang = [for (final b in widget.t.barang) PilihanBarang.dariSewa(b)];
   Map<String, String> _err = {};
   bool _loading = false;
 
+  bool get _bisaGanti => !widget.t.selesai;
+  bool get _jenisBerubah => _booking != widget.t.booking;
+  bool get _barangBerubah {
+    final lama = widget.t.barang.map((b) => b.id).toSet();
+    final baru = _barang.map((b) => b.id).toSet();
+    return lama.length != baru.length || !lama.containsAll(baru);
+  }
+
+  void _ubahJenis(bool booking) {
+    setState(() {
+      _booking = booking;
+      // Booking dikoreksi jadi sewa: barang dibawa hari ini.
+      if (!booking && widget.t.booking) {
+        _mulai = hariIni();
+        if (_kembali.isBefore(_mulai)) _kembali = _mulai;
+      }
+      _err = {};
+    });
+  }
+
+  Future<void> _tambahBarang() async {
+    final b = await pilihBarangPengganti(
+      context,
+      transaksiId: widget.t.id,
+      mulai: _mulai,
+      kembali: _kembali,
+      booking: _booking,
+      sudahDipilih: _barang.map((b) => b.id).toSet(),
+    );
+    if (b != null && mounted) setState(() => _barang.add(b));
+  }
+
   Future<void> _simpan() async {
+    if (_bisaGanti && _barang.isEmpty) {
+      setState(() => _err = {'barang_ids': 'Pilih minimal satu barang.'});
+      return;
+    }
     setState(() => _loading = true);
     try {
       final (_, msg) = await ref.read(transaksiRepoProvider).ubah(widget.t.id, {
+        if (_bisaGanti && _jenisBerubah) 'jenis': _booking ? 'booking' : 'sewa',
+        if (_bisaGanti && _barangBerubah) 'barang_ids': [for (final b in _barang) b.id],
         'nama_penyewa_manual': _nama.trim(),
         'no_hp_manual': _hp.trim().isEmpty ? null : _hp.trim(),
         'jenis_jaminan': _jaminan == 'Lainnya' ? _jaminanLain.trim() : _jaminan,
@@ -227,12 +269,61 @@ class _DialogUbahState extends ConsumerState<_DialogUbah> {
   @override
   Widget build(BuildContext context) => JkDialog(
         title: 'Ubah transaksi #${widget.t.id}',
-        width: 520,
+        width: 560,
         actions: [
           OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
           FilledButton(onPressed: _loading ? null : _simpan, child: const Text('Simpan perubahan')),
         ],
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_bisaGanti) ...[
+            const FieldLabel('Jenis transaksi', wajib: true),
+            Segmented<bool>(
+              expand: true,
+              items: const [(false, 'Sewa (dibawa)'), (true, 'Booking (diambil nanti)')],
+              value: _booking,
+              onChanged: _ubahJenis,
+            ),
+            if (_jenisBerubah)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Muted(_booking
+                    ? 'Barang kembali tersedia sampai tanggal ambil. Tanggal ambil harus setelah hari ini.'
+                    : 'Barang ditandai disewa mulai hari ini.'),
+              ),
+            if (_err['jenis'] case final e?)
+              Padding(padding: const EdgeInsets.only(top: 6), child: Text(e, style: const TextStyle(color: JK.red, fontSize: 12))),
+            const SizedBox(height: 14),
+            FieldLabel('Barang (${_barang.length})', wajib: true),
+            for (final b in _barang)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(children: [
+                  ItemIcon(b.type, size: 34),
+                  const SizedBox(width: 10),
+                  Text(b.kode, style: const TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(width: 8),
+                  UkuranBadge(b.ukuran),
+                  const SizedBox(width: 10),
+                  Expanded(child: Muted(b.nama)),
+                  IconButton(
+                    tooltip: 'Hapus ${b.kode} dari transaksi',
+                    onPressed: () => setState(() => _barang.remove(b)),
+                    icon: const Icon(Icons.close_rounded, color: JK.red),
+                  ),
+                ]),
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _tambahBarang,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Tambah barang pengganti'),
+              ),
+            ),
+            if (_err['barang_ids'] case final e?)
+              Padding(padding: const EdgeInsets.only(top: 6), child: Text(e, style: const TextStyle(color: JK.red, fontSize: 12))),
+            const SizedBox(height: 14),
+          ],
           JkField(label: 'Nama penyewa', wajib: true, initial: _nama, error: _err['nama_penyewa_manual'], onChanged: (v) => _nama = v),
           const SizedBox(height: 12),
           JkField(label: 'No. WhatsApp', initial: _hp, keyboard: TextInputType.phone, onChanged: (v) => _hp = v),
@@ -270,7 +361,7 @@ class _DialogUbahState extends ConsumerState<_DialogUbah> {
             icon: const Icon(Icons.event_rounded, size: 18),
             label: Text('${tglSedang(_mulai)} – ${tglSedang(_kembali)}'),
           ),
-          if (_err['tanggal_kembali_rencana'] ?? _err['barang_ids'] case final e?)
+          if (_err['tanggal_sewa'] ?? _err['tanggal_kembali_rencana'] case final e?)
             Padding(padding: const EdgeInsets.only(top: 6), child: Text(e, style: const TextStyle(color: JK.red, fontSize: 12))),
           const SizedBox(height: 12),
           JkField(label: 'Harga sewa', wajib: true, rupiah: true, initial: ribuan(_harga), error: _err['harga_sewa'], onChanged: (v) => _harga = angka(v)),
