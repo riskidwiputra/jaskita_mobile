@@ -203,6 +203,18 @@ class KartuTransaksi extends ConsumerWidget {
             else
               const Text('lunas', style: TextStyle(color: JK.green, fontSize: 12, fontWeight: FontWeight.w700)),
           ]),
+          if (t.selesai) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 44,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44), foregroundColor: JK.green, side: const BorderSide(color: JK.green)),
+                onPressed: () => batalkanPengembalian(context, ref, t),
+                icon: const Icon(Icons.settings_backup_restore_rounded, size: 18),
+                label: const Text('Batalkan pengembalian'),
+              ),
+            ),
+          ],
           if (!t.selesai) ...[
             const SizedBox(height: 12),
             SizedBox(

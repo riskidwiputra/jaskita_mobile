@@ -68,6 +68,10 @@ void main() {
 
     await tester.tap(find.text('Simpan perubahan'));
     await tester.pumpAndSettle();
+    expect(find.text('Simpan perubahan #131?'), findsOneWidget, reason: 'ada peringatan sebelum disimpan');
+    expect(find.text('Booking jadi Sewa'), findsOneWidget);
+    await tester.tap(find.text('Ya, simpan'));
+    await tester.pumpAndSettle();
 
     expect(repo.terkirim?['jenis'], 'sewa');
     expect(repo.terkirim?['barang_ids'], [9]);

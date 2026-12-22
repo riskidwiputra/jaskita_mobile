@@ -14,6 +14,7 @@ import '../kasir/kasir_data.dart';
 import 'transaksi_aksi.dart';
 import 'transaksi_data.dart';
 import 'transaksi_ganti_barang.dart';
+import 'transaksi_konfirmasi.dart';
 
 class TransaksiDetailPage extends ConsumerWidget {
   const TransaksiDetailPage({super.key, required this.id});
@@ -38,12 +39,15 @@ class TransaksiDetailPage extends ConsumerWidget {
               tooltip: 'Hapus transaksi',
               onPressed: () async {
                 final t = async.value!;
-                if (!await konfirmasi(context,
+                if (!await konfirmasiAksi(context,
+                    nada: NadaAksi.bahaya,
                     judul: 'Hapus transaksi #${t.id}?',
-                    isi: t.berjalan
+                    pesan: t.berjalan
                         ? 'Barang ${t.kodeBarang} kembali tersedia. Transaksi masih bisa dipulihkan dari web oleh admin.'
                         : 'Transaksi ini hilang dari daftar. Masih bisa dipulihkan dari web oleh admin.',
-                    aksi: 'Hapus transaksi')) {
+                    aksi: 'Hapus transaksi',
+                    ringkasan: [('Penyewa', t.namaPenyewa), ('Barang', t.kodeBarang), ('Harga sewa', rupiah(t.harga))],
+                    centang: 'Saya yakin ingin menghapus transaksi ini')) {
                   return;
                 }
                 try {
@@ -92,6 +96,13 @@ class _Isi extends ConsumerWidget {
           onPressed: () => terimaKembali(context, ref, t),
           icon: const Icon(Icons.assignment_return_rounded),
           label: const Text('Terima barang kembali'),
+        ),
+      if (t.selesai)
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(foregroundColor: JK.green, side: const BorderSide(color: JK.green)),
+          onPressed: () => batalkanPengembalian(context, ref, t),
+          icon: const Icon(Icons.settings_backup_restore_rounded),
+          label: const Text('Batalkan pengembalian'),
         ),
       OutlinedButton.icon(onPressed: () => context.push('/nota/${t.id}'), icon: const Icon(Icons.receipt_rounded), label: const Text('Nota')),
       if (!t.booking)
@@ -239,6 +250,22 @@ class _DialogUbahState extends ConsumerState<_DialogUbah> {
       setState(() => _err = {'barang_ids': 'Pilih minimal satu barang.'});
       return;
     }
+    final t = widget.t;
+    final yakin = await konfirmasiAksi(
+      context,
+      nada: NadaAksi.ubah,
+      judul: 'Simpan perubahan #${t.id}?',
+      pesan: 'Periksa lagi sebelum disimpan. Perubahan langsung berlaku di kasir dan laporan.',
+      aksi: 'Ya, simpan',
+      ringkasan: [
+        ('Penyewa', _nama.trim().isEmpty ? '-' : _nama.trim()),
+        if (_bisaGanti && _jenisBerubah) ('Jenis', _booking ? 'Sewa jadi Booking' : 'Booking jadi Sewa'),
+        if (_bisaGanti && _barangBerubah) ('Barang', _barang.map((b) => b.kode).join(', ')),
+        ('Periode', '${tglSedang(_mulai)} – ${tglSedang(_kembali)}'),
+        ('Harga sewa', rupiah(_harga)),
+      ],
+    );
+    if (!yakin || !mounted) return;
     setState(() => _loading = true);
     try {
       final (_, msg) = await ref.read(transaksiRepoProvider).ubah(widget.t.id, {

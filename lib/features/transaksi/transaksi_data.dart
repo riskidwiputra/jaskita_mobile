@@ -83,6 +83,13 @@ class TransaksiRepo {
     return r['message'] as String;
   }
 
+  /// Membatalkan "Terima barang kembali": status kembali Berjalan.
+  Future<String> batalKembali(int id, {bool batalkanPelunasan = false, bool hapusDenda = false}) async {
+    final r = await _api.post('/transaksi/$id/batal-kembali', {'batalkan_pelunasan': batalkanPelunasan, 'hapus_denda': hapusDenda});
+    _segarkan(id);
+    return r['message'] as String;
+  }
+
   Future<String> hapus(int id) async {
     final r = await _api.delete('/transaksi/$id');
     _segarkan();
